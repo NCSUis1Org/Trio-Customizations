@@ -1,0 +1,59 @@
+name: Apply customizations to Trio dev
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out customizations
+        uses: actions/checkout@v4
+        with:
+          path: customizations
+
+      - name: Check out Trio dev
+        uses: actions/checkout@v4
+        with:
+          repository: NCSUis1Org/Trio
+          ref: dev
+          token: ${{ secrets.TRIO_PUSH_TOKEN }}
+          path: trio
+
+      - name: Copy customized files into Trio
+        run: cp -R customizations/Trio/. trio/Trio/
+
+      - name: Verify only the expected files changed
+        working-directory: trio
+        run: |
+          git status --porcelain
+          cat > /tmp/expected.txt <<'LIST'
+          Trio/Sources/Modules/NightscoutConfig/NightscoutConfigDataFlow.swift
+          Trio/Sources/Modules/NightscoutConfig/NightscoutConfigStateModel.swift
+          Trio/Sources/Modules/NightscoutConfig/View/NightscoutConnectView.swift
+          Trio/Sources/Services/Network/Nightscout/NightscoutAPI.swift
+          Trio/Sources/Services/Network/Nightscout/NightscoutMultiSiteUpload.swift
+          LIST
+          sed -i 's/^ *//' /tmp/expected.txt
+          unexpected=$(git status --porcelain | awk '{print $2}' | grep -v -x -F -f /tmp/expected.txt || true)
+          if [ -n "$unexpected" ]; then
+            echo "Unexpected changes, stopping:"
+            echo "$unexpected"
+            exit 1
+          fi
+
+      - name: Commit and push to dev
+        working-directory: trio
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "dev already has these customizations. Nothing to do."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Apply secondary Nightscout site customizations"
+          git push origin HEAD:dev
